@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SmartAttendance — Mark Attendance</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; color: white; padding: 20px;
+  }
+  .brand { font-size: 20px; font-weight: 700; margin-bottom: 28px; opacity: 0.9; }
+  .card {
+    background: rgba(255,255,255,0.07);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 24px; padding: 36px; width: 100%; max-width: 460px; text-align: center;
+  }
+  h1 { font-size: 24px; font-weight: 700; margin-bottom: 6px; }
+  .subtitle { color: rgba(255,255,255,0.6); font-size: 14px; margin-bottom: 28px; }
+  .camera-wrap {
+    position: relative; border-radius: 16px; overflow: hidden;
+    background: #000; margin-bottom: 20px;
+  }
+  video { width: 100%; display: block; border-radius: 16px; }
+  canvas { display: none; }
+  .face-ring {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 160px; height: 200px; border: 3px solid rgba(102,126,234,0.8);
+    border-radius: 50%; pointer-events: none;
+    box-shadow: 0 0 0 9999px rgba(0,0,0,0.35);
+  }
+  .scanning .face-ring {
+    animation: pulse 1s ease-in-out infinite;
+    border-color: rgba(39, 174, 96, 0.9);
+  }
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 0 0 9999px rgba(0,0,0,0.35), 0 0 0 0 rgba(39,174,96,0.4); }
+    50% { box-shadow: 0 0 0 9999px rgba(0,0,0,0.35), 0 0 0 12px rgba(39,174,96,0); }
+  }
+  .btn {
+    width: 100%; padding: 15px; border: none; border-radius: 12px;
+    font-size: 16px; font-weight: 600; cursor: pointer; transition: all .2s;
+  }
+  .btn-scan { background: linear-gradient(135deg, #667eea, #764ba2); color: white; }
+  .btn-scan:hover { opacity: 0.9; transform: translateY(-1px); }
+  .btn-scan:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+  .result {
+    margin-top: 20px; padding: 20px; border-radius: 14px; display: none;
+  }
+  .result.success { background: rgba(39,174,96,0.2); border: 1px solid rgba(39,174,96,0.5); }
+  .result.error { background: rgba(231,76,60,0.2); border: 1px solid rgba(231,76,60,0.5); }
+  .result.warning { background: rgba(243,156,18,0.2); border: 1px solid rgba(243,156,18,0.5); }
+  .result-icon { font-size: 40px; margin-bottom: 10px; }
+  .result-name { font-size: 22px; font-weight: 700; margin-bottom: 4px; }
+  .result-info { font-size: 14px; opacity: 0.8; }
+  .result-badge {
+    display: inline-block; background: rgba(39,174,96,0.3); color: #7defa7;
+    padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: 600;
+    margin-top: 8px;
+  }
+  .clock { font-size: 13px; opacity: 0.5; margin-top: 20px; }
+  .admin-link { margin-top: 20px; }
+  .admin-link a { color: rgba(255,255,255,0.5); font-size: 13px; text-decoration: none; }
+  .admin-link a:hover { color: white; }
+</style>
+</head>
+<body>
+<div class="brand">👤 SmartAttendence</div>
+
+<div class="card">
+  <h1>Mark Attendance</h1>
+  <p class="subtitle">Look at the camera and click scan</p>
+
+  <div class="camera-wrap" id="camera-wrap">
+    <video id="video" autoplay playsinline></video>
+    <canvas id="canvas"></canvas>
+    <div class="face-ring" id="face-ring"></div>
+  </div>
+
+  <button class="btn btn-scan" id="scan-btn" onclick="scan()">📷 Scan My Face</button>
+
+  <div class="result" id="result">
+    <div class="result-icon" id="r-icon"></div>
+    <div class="result-name" id="r-name"></div>
+    <div class="result-info" id="r-info"></div>
+    <div class="result-badge" id="r-badge" style="display:none"></div>
+  </div>
+
+  <p class="clock" id="clock"></p>
+</div>
+
+<div class="admin-link">
+  <a href="/">→ Admin Login</a>
+</div>
+
+<script>
+  async function startCamera() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 } });
+      document.getElementById('video').srcObject = stream;
+    } catch(e) {
+      showResult('error', '❌', 'Camera Error', 'Please allow camera access in your browser.');
+    }
+  }
+
+  function showResult(type, icon, name, info, badge) {
+    const el = document.getElementById('result');
+    el.className = 'result ' + type;
+    el.style.display = 'block';
+    document.getElementById('r-icon').textContent = icon;
+    document.getElementById('r-name').textContent = name;
+    document.getElementById('r-info').textContent = info;
+    const badgeEl = document.getElementById('r-badge');
+    if (badge) { badgeEl.textContent = badge; badgeEl.style.display = 'inline-block'; }
+    else { badgeEl.style.display = 'none'; }
+  }
+
+  async function scan() {
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const btn = document.getElementById('scan-btn');
+    const ring = document.getElementById('face-ring');
+
+    canvas.width = video.videoWidth || 640;
+    canvas.height = video.videoHeight || 480;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    const photo = canvas.toDataURL('image/jpeg', 0.9);
+
+    btn.disabled = true;
+    btn.textContent = '⏳ Processing...';
+    ring.classList.add('scanning');
+    document.getElementById('result').style.display = 'none';
+
+    try {
+      const res = await fetch('/api/attendance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ photo })
+      });
+      const data = await res.json();
+
+      if (data.already_marked) {
+        showResult('warning', '⚠️', data.name, `Already marked today (${data.date})`, `Checked in at ${data.time_in}`);
+      } else if (data.success) {
+        showResult('success', '✅', data.name, `${data.date} — ID: ${data.employee_id}`, `Checked in at ${data.time_in}`);
+      } else {
+        showResult('error', '❌', 'Not Recognized', data.error || 'Please try again or contact admin.');
+      }
+    } catch(e) {
+      showResult('error', '❌', 'Connection Error', 'Cannot reach server. Is it running?');
+    }
+
+    btn.disabled = false;
+    btn.textContent = '📷 Scan My Face';
+    ring.classList.remove('scanning');
+  }
+
+  function updateClock() {
+    const now = new Date();
+    document.getElementById('clock').textContent = now.toLocaleString('en-US', {
+      weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+      hour: '2-digit', minute: '2-digit', second: '2-digit'
+    });
+  }
+
+  startCamera();
+  updateClock();
+  setInterval(updateClock, 1000);
+</script>
+</body>
+</html>
